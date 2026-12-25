@@ -275,3 +275,16 @@ def test_ssn_and_iban_not_masked_by_default(pa_en) -> None:
     assert "DE89370400440532013000" in result.text
     assert "<SSN_1>" not in result.text
     assert "<IBAN_1>" not in result.text
+
+
+def test_ko_person_and_location_detected() -> None:
+    """ko pipelines emit KLUE tags (PS / LC), not PERSON / LOC."""
+    from prompt_anonymizer import PromptAnonymizer
+
+    pa = PromptAnonymizer(languages=["ko"], model_size="sm")
+    text = "고객 김민수 씨는 서울에 살고 전화번호는 010-1234-5678입니다."
+    result = pa.anonymize(text, language="ko")
+    assert "김민수" not in result.text
+    assert "서울" not in result.text
+    assert {"PERSON", "LOCATION"} <= {e.entity_type for e in result.entities}
+    assert pa.deanonymize(result.text, result.mapping) == text
