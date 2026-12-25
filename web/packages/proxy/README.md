@@ -21,6 +21,10 @@ NER, deny/allow lists) and offers a local-only anonymization playground.
 The proxy binds to `127.0.0.1` by default; original values are only
 revealable in the GUI when you explicitly enable `--record-mappings`.
 
+Only `POST /v1/chat/completions` is masked. Requests with a body to any other
+`/v1/*` route (Responses, Embeddings, …) are blocked with a 403 rather than
+forwarded unmasked; `--allow-unmasked` turns that block off.
+
 Supported languages (10): Japanese, English, Spanish, Vietnamese, Chinese,
 Korean, French, German, Portuguese, Italian (plus auto-detection).
 Detection is regex recognizers plus optional on-device NER

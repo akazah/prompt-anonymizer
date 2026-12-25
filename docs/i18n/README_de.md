@@ -221,6 +221,10 @@ rein lokalen Anonymisierungs-Spielplatz. Der Proxy bindet standardmäßig an
 `127.0.0.1`; Originalwerte lassen sich in der GUI nur einsehen, wenn Sie
 `--record-mappings` ausdrücklich aktivieren.
 
+Maskiert wird nur `POST /v1/chat/completions`. Anfragen mit Body an andere
+`/v1/*`-Routen (Responses, Embeddings, …) werden mit 403 blockiert, statt
+unmaskiert weitergeleitet zu werden; `--allow-unmasked` hebt die Sperre auf.
+
 ## Schnellstart (MCP-Server)
 
 Stellen Sie jedem MCP-Client — Claude Desktop, Claude Code, Cursor, … —
@@ -412,7 +416,7 @@ siehe [docs/EVAL.md](../EVAL.md) für die vollständige Tabelle und
 `uv run python -m prompt_anonymizer.evals` zum Reproduzieren (standardmäßig
 alle zehn Sprachen). Highlights (Python-Kern, `sm`-Modelle): ja
 PHONE_NUMBER / EMAIL_ADDRESS / JP_POSTAL_CODE / CREDIT_CARD Recall 1.00; ja
-PERSON Recall 0.82 mit spaCy, 1.00 mit `ner_backend="hf"`. Der es/vi
+PERSON Recall 0.72 mit spaCy, 1.00 mit `ner_backend="hf"`. Der es/vi
 PHONE_NUMBER-Recall liegt ebenfalls bei 1.00; vi PERSON/LOCATION profitieren
 stark von `ner_backend="hf"`. Der Recall strukturierter PII (Telefon /
 E-Mail / Karte) beträgt 1.00 für die sechs neuen Sprachen (zh, ko, fr, de,

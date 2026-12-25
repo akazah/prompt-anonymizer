@@ -216,6 +216,10 @@ sections:
     playground de anonimização apenas local. O proxy liga-se a `127.0.0.1` por
     omissão; os valores originais só podem ser revelados na GUI quando ativa
     explicitamente `--record-mappings`.
+
+    Apenas `POST /v1/chat/completions` é mascarado. Pedidos com corpo para
+    qualquer outra rota `/v1/*` (Responses, Embeddings, …) são bloqueados com 403
+    em vez de reencaminhados sem máscara; `--allow-unmasked` desativa o bloqueio.
   quickstart_mcp: |
     ## Início rápido (servidor MCP)
     
@@ -407,7 +411,7 @@ sections:
     `uv run python -m prompt_anonymizer.evals` para reproduzir (por omissão,
     todos os dez idiomas). Destaques (núcleo Python, modelos `sm`): recall 1.00
     em ja PHONE_NUMBER / EMAIL_ADDRESS / JP_POSTAL_CODE / CREDIT_CARD; recall
-    de ja PERSON 0.82 com spaCy, 1.00 com `ner_backend="hf"`. O recall de
+    de ja PERSON 0.72 com spaCy, 1.00 com `ner_backend="hf"`. O recall de
     es/vi PHONE_NUMBER também é 1.00; vi PERSON/LOCATION beneficiam fortemente
     de `ner_backend="hf"`. O recall de PII estruturado (telefone / email /
     cartão) é 1.00 para os seis idiomas novos (zh, ko, fr, de, pt, it) no

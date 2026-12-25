@@ -204,6 +204,10 @@ sections:
     （仅标签和计数），可编辑代理配置（上游、NER、deny/allow 列表），
     并提供一个仅限本地的匿名化演练场。代理默认绑定 `127.0.0.1`；只有在
     显式启用 `--record-mappings` 时，原始值才能在 GUI 中查看。
+
+    仅对 `POST /v1/chat/completions` 进行脱敏。发往其他 `/v1/*` 路由
+    （Responses、Embeddings 等）的带正文请求会以 403 拦截，而不会未经脱敏就转发；
+    `--allow-unmasked` 可解除该拦截。
   quickstart_mcp: |
     ## 快速上手（MCP 服务器）
     
@@ -367,7 +371,7 @@ sections:
     [docs/EVAL.md](../EVAL.md)，用 `uv run python -m prompt_anonymizer.evals`
     复现（默认为全部十种语言）。要点（Python 核心、`sm` 模型）：ja 的
     PHONE_NUMBER / EMAIL_ADDRESS / JP_POSTAL_CODE / CREDIT_CARD 召回率为 1.00；
-    ja PERSON 用 spaCy 召回率 0.82，用 `ner_backend="hf"` 为 1.00。es/vi 的
+    ja PERSON 用 spaCy 召回率 0.72，用 `ner_backend="hf"` 为 1.00。es/vi 的
     PHONE_NUMBER 召回率同样为 1.00；vi 的 PERSON/LOCATION 在
     `ner_backend="hf"` 下有显著提升。六种新语言（zh、ko、fr、de、pt、it）的
     结构化 PII 召回率（电话 / 邮箱 / 卡号）在黄金数据集上为 1.00 —

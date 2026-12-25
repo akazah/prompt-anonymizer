@@ -221,6 +221,10 @@ et offre un bac à sable d'anonymisation strictement local. Le proxy écoute
 sur `127.0.0.1` par défaut ; les valeurs originales ne peuvent être révélées
 dans la GUI que si vous activez explicitement `--record-mappings`.
 
+Seul `POST /v1/chat/completions` est masqué. Les requêtes avec un corps vers
+toute autre route `/v1/*` (Responses, Embeddings, …) sont bloquées par un 403
+au lieu d'être transmises sans masquage ; `--allow-unmasked` lève ce blocage.
+
 ## Démarrage rapide (serveur MCP)
 
 Offrez des outils d'anonymisation sur l'appareil à tout client MCP — Claude
@@ -412,7 +416,7 @@ Mesurée au niveau des spans sur un jeu doré synthétique généré avec graine
 le tableau complet et `uv run python -m prompt_anonymizer.evals` pour
 reproduire (les dix langues par défaut). Points saillants (cœur Python,
 modèles `sm`) : rappel 1.00 pour ja PHONE_NUMBER / EMAIL_ADDRESS /
-JP_POSTAL_CODE / CREDIT_CARD ; rappel ja PERSON de 0.82 avec spaCy, 1.00
+JP_POSTAL_CODE / CREDIT_CARD ; rappel ja PERSON de 0.72 avec spaCy, 1.00
 avec `ner_backend="hf"`. Le rappel es/vi PHONE_NUMBER est aussi de 1.00 ;
 vi PERSON/LOCATION bénéficient fortement de `ner_backend="hf"`. Le rappel
 des PII structurées (téléphone / e-mail / carte) est de 1.00 pour les six

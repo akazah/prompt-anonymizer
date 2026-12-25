@@ -213,6 +213,10 @@ và các sự kiện che PII (chỉ nhãn và số lượng), cho phép chỉnh 
 cục bộ. Proxy mặc định gắn vào `127.0.0.1`; giá trị gốc chỉ có thể xem trong
 GUI khi bạn bật `--record-mappings` một cách tường minh.
 
+Chỉ `POST /v1/chat/completions` được che. Các yêu cầu có nội dung gửi tới
+những route `/v1/*` khác (Responses, Embeddings, …) bị chặn với mã 403 thay vì
+được chuyển tiếp khi chưa che; `--allow-unmasked` tắt việc chặn này.
+
 ## Bắt đầu nhanh (máy chủ MCP)
 
 Cung cấp công cụ ẩn danh hóa trên thiết bị cho mọi MCP client — Claude Desktop,
@@ -392,7 +396,7 @@ xem [docs/EVAL.md](../EVAL.md) để có bảng đầy đủ và
 `uv run python -m prompt_anonymizer.evals` để tái tạo (mặc định cả mười ngôn
 ngữ). Điểm nổi bật (lõi Python, mô hình `sm`): ja PHONE_NUMBER /
 EMAIL_ADDRESS / JP_POSTAL_CODE / CREDIT_CARD recall 1.00; ja PERSON recall
-0.82 với spaCy, 1.00 với `ner_backend="hf"`. es/vi PHONE_NUMBER recall cũng
+0.72 với spaCy, 1.00 với `ner_backend="hf"`. es/vi PHONE_NUMBER recall cũng
 1.00; vi PERSON/LOCATION hưởng lợi mạnh từ `ner_backend="hf"`. Recall PII
 có cấu trúc (điện thoại / email / thẻ) đạt 1.00 cho sáu ngôn ngữ mới (zh,
 ko, fr, de, pt, it) trên tập golden — [docs/EVAL.md](../EVAL.md) có bảng
