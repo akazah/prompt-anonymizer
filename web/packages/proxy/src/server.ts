@@ -79,6 +79,13 @@ export interface ProxyServerOptions {
   port?: number;
   config?: Partial<ProxyConfig>;
   engineFactory?: (config: ProxyConfig) => AnonymizeEngine;
+  /**
+   * Forward request bodies the proxy cannot mask (every `/v1/*` route other
+   * than chat completions) verbatim. Off by default so PII never leaves
+   * unmasked by accident. Deliberately not part of `ProxyConfig`: it can only
+   * be set at startup, not through the admin API.
+   */
+  allowUnmasked?: boolean;
   version?: string;
   log?: (line: string) => void;
 }
@@ -216,6 +223,47 @@ function collectMessageText(messages: unknown): string {
   return parts.join("\n");
 }
 
+/** Mask every string value inside a parsed JSON tree (keys are left as is). */
+async function anonymizeJsonStrings(
+  value: unknown,
+  anonymizer: RequestAnonymizer,
+): Promise<unknown> {
+  if (typeof value === "string") return anonymizer.anonymize(value);
+  if (Array.isArray(value)) {
+    const items: unknown[] = [];
+    for (const item of value) items.push(await anonymizeJsonStrings(item, anonymizer));
+    return items;
+  }
+  if (typeof value !== "object" || value === null) return value;
+  const entries: Array<[string, unknown]> = [];
+  for (const [key, item] of Object.entries(value)) {
+    entries.push([key, await anonymizeJsonStrings(item, anonymizer)]);
+  }
+  return Object.fromEntries(entries);
+}
+
+/** Mask `arguments` of a `{ name, arguments }` function call (a JSON string). */
+async function anonymizeFunctionCall(
+  call: unknown,
+  anonymizer: RequestAnonymizer,
+): Promise<unknown> {
+  if (typeof call !== "object" || call === null) return call;
+  const args = (call as { arguments?: unknown }).arguments;
+  if (typeof args !== "string") {
+    return args === undefined
+      ? call
+      : { ...call, arguments: await anonymizeJsonStrings(args, anonymizer) };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(args);
+  } catch {
+    // Not valid JSON (model output is not guaranteed to be): mask as text.
+    return { ...call, arguments: await anonymizer.anonymize(args) };
+  }
+  return { ...call, arguments: JSON.stringify(await anonymizeJsonStrings(parsed, anonymizer)) };
+}
+
 async function anonymizeMessages(
   messages: unknown,
   anonymizer: RequestAnonymizer,
@@ -240,6 +288,24 @@ async function anonymizeMessages(
           return part;
         }),
       );
+    }
+    if (Array.isArray(copy.tool_calls)) {
+      const calls: unknown[] = [];
+      for (const call of copy.tool_calls as unknown[]) {
+        if (typeof call !== "object" || call === null) {
+          calls.push(call);
+          continue;
+        }
+        const next = { ...call } as Record<string, unknown>;
+        if ("function" in next) {
+          next.function = await anonymizeFunctionCall(next.function, anonymizer);
+        }
+        calls.push(next);
+      }
+      copy.tool_calls = calls;
+    }
+    if (copy.function_call !== undefined) {
+      copy.function_call = await anonymizeFunctionCall(copy.function_call, anonymizer);
     }
     out.push(copy);
   }
@@ -780,8 +846,32 @@ export async function startProxyServer(
           return;
         }
 
-        // Passthrough for other /v1/* routes
+        // Other /v1/* routes are not masked. Bodiless requests (e.g. GET
+        // /v1/models) pass through; anything carrying a body fails closed.
         const rawBody = method === "GET" || method === "HEAD" ? undefined : await readBody(req);
+        if (rawBody !== undefined && rawBody.length > 0 && options.allowUnmasked !== true) {
+          state.requests.errors++;
+          state.addEvent(
+            {
+              timestamp: new Date().toISOString(),
+              method,
+              path: pathname,
+              language: state.config.language === "auto" ? "en" : state.config.language,
+              stream: false,
+              entityCounts: {},
+              labels: [],
+              durationMs: Date.now() - startMs,
+              status: "error",
+            },
+            false,
+          );
+          jsonResponse(res, 403, {
+            error:
+              "Blocked: this proxy only masks POST /v1/chat/completions, so the request was not " +
+              "forwarded. Restart with --allow-unmasked to send other request bodies unmasked.",
+          });
+          return;
+        }
         try {
           const upstreamRes = await upstreamFetch(upstreamUrl, {
             method,
