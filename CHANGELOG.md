@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-25
+
 ### Added
 - Web app: "Simulate an LLM reply" button in the restore panel. It builds a
   plausible localized reply from the labels of the live run (person labels
@@ -54,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both cores propagate detected values to uncovered exact occurrences,
   with a Latin-script word-boundary guard so a short name never matches
   inside a longer word.
+- Proxy admin GUI: the "online" badge no longer appears before the status
+  cards have loaded.
 
 ## [0.3.3] - 2026-07-19
 
