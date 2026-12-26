@@ -33,8 +33,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Japanese sample (e.g. `山田太郎`) therefore never produces
   `<人名_n_姓>` / `<人名_n_名>` — which looked like the toggle was broken.
   Re-expose the control once unspaced CJK name splitting lands (#64).
+- Proxy: requests with a body to `/v1/*` routes other than
+  `POST /v1/chat/completions` now return a 403. Start with
+  `--allow-unmasked` (`allowUnmasked` in `startProxyServer`) to forward
+  them as is.
+- Proxy: tool-call arguments in the chat history (`tool_calls` and legacy
+  `function_call`) are now masked with the same labels as the message text.
 
 ### Fixed
+- Python core: Korean PERSON / LOCATION detections from spaCy were always
+  discarded because Presidio does not know the KLUE tag names (`PS` / `LC`)
+  those models emit. Golden-set ko PERSON recall goes 0.00 → 0.48 and
+  LOCATION 0.00 → 0.10 (`sm` models).
+- Docs: READMEs quoted ja PERSON recall as 0.82; the current golden set
+  measures 0.72. `docs:check` now verifies the quoted value.
 - Exact repeats of an NER-detected PERSON/LOCATION value are now always
   masked, even when the NER model misses one of the occurrences (e.g. the
   weekly-eval Vietnamese sample, where "Khách hàng Nguyễn Văn An…" at

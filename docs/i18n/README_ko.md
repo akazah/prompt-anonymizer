@@ -213,6 +213,10 @@ deny/allow 목록)을 편집하며, 로컬 전용 익명화 플레이그라운�
 `--record-mappings`를 명시적으로 활성화한 경우에만 GUI에서 볼 수
 있습니다.
 
+마스킹 대상은 `POST /v1/chat/completions`뿐입니다. 그 밖의 `/v1/*` 경로
+(Responses, Embeddings 등)로 보내는 본문이 있는 요청은 마스킹 없이 전달하지
+않고 403으로 차단합니다. `--allow-unmasked`로 차단을 해제할 수 있습니다.
+
 ## 빠른 시작 (MCP 서버)
 
 Claude Desktop, Claude Code, Cursor 등 모든 MCP 클라이언트에 온디바이스
@@ -390,7 +394,7 @@ results = pa.anonymize_batch(texts, language="ja", batch_size=16)
 [docs/EVAL.md](../EVAL.md), 재현은 `uv run python -m prompt_anonymizer.evals`
 (기본값은 전체 열 개 언어). 요약(Python 코어, `sm` 모델): ja의
 PHONE_NUMBER / EMAIL_ADDRESS / JP_POSTAL_CODE / CREDIT_CARD 재현율 1.00;
-ja PERSON은 spaCy에서 재현율 0.82, `ner_backend="hf"`에서 1.00. es/vi의
+ja PERSON은 spaCy에서 재현율 0.72, `ner_backend="hf"`에서 1.00. es/vi의
 PHONE_NUMBER 재현율도 1.00이며, vi의 PERSON/LOCATION은
 `ner_backend="hf"`로 크게 개선됩니다. 새 여섯 개 언어(zh, ko, fr, de,
 pt, it)의 구조화된 PII 재현율(전화 / 이메일 / 카드)은 골든 세트에서

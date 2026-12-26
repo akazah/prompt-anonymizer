@@ -49,7 +49,7 @@ Regenerate with `uv run python -m prompt_anonymizer.evals`.
 | vi | CREDIT_CARD | 1.00 | 1.00 | 1.00 | 66 |
 | vi | EMAIL_ADDRESS | 1.00 | 1.00 | 1.00 | 200 |
 | vi | LOCATION | 0.45 | 0.24 | 0.32 | 200 |
-| vi | PERSON | 0.29 | 0.89 | 0.44 | 267 |
+| vi | PERSON | 0.29 | 0.90 | 0.44 | 267 |
 | vi | PERSON_FIRST_NAME | 1.00 | 1.00 | 1.00 | 267 |
 | vi | PERSON_LAST_NAME | 1.00 | 1.00 | 1.00 | 267 |
 | vi | PERSON_MIDDLE_NAME | 1.00 | 1.00 | 1.00 | 50 |
@@ -64,8 +64,8 @@ Regenerate with `uv run python -m prompt_anonymizer.evals`.
 | zh | PHONE_NUMBER | 1.00 | 1.00 | 1.00 | 200 |
 | ko | CREDIT_CARD | 1.00 | 1.00 | 1.00 | 66 |
 | ko | EMAIL_ADDRESS | 1.00 | 1.00 | 1.00 | 200 |
-| ko | LOCATION | 0.00 | 0.00 | 0.00 | 200 |
-| ko | PERSON | 0.00 | 0.00 | 0.00 | 267 |
+| ko | LOCATION | 1.00 | 0.10 | 0.19 | 200 |
+| ko | PERSON | 0.47 | 0.48 | 0.47 | 267 |
 | ko | PERSON_FIRST_NAME | 1.00 | 1.00 | 1.00 | 267 |
 | ko | PERSON_LAST_NAME | 1.00 | 1.00 | 1.00 | 267 |
 | ko | PERSON_MIDDLE_NAME | 1.00 | 1.00 | 1.00 | 51 |

@@ -99,6 +99,19 @@ function checkRoadmapNoFutureMcp(rel, text) {
   }
 }
 
+// The headline ja PERSON recall quoted in every README must match the
+// generated spaCy table in docs/EVAL.md.
+const evalTable = read("docs/EVAL.md").split("<!-- python-eval:start -->")[1] ?? "";
+const jaPersonRecall = evalTable.match(/^\| ja \| PERSON \| [\d.]+ \| ([\d.]+) \|/m)?.[1];
+if (!jaPersonRecall) fail("docs/EVAL.md", "ja PERSON row not found in the python-eval table");
+
+function checkQuotedRecall(rel, text) {
+  const quoted = text.match(/ja\s+PERSON(?!\/)[^.;]{0,40}?(\d\.\d\d)/)?.[1];
+  if (quoted !== jaPersonRecall) {
+    fail(rel, `ja PERSON recall must be ${jaPersonRecall} (docs/EVAL.md), found ${quoted}`);
+  }
+}
+
 // --- README (English) ---
 const readme = read("README.md");
 checkRegistrySsot("README.md", readme);
@@ -106,6 +119,7 @@ checkPreCommitRev("README.md", readme);
 checkStaleInstallCaveats("README.md", readme);
 checkMcpCoverage("README.md", readme);
 checkRoadmapNoFutureMcp("README.md", readme);
+checkQuotedRecall("README.md", readme);
 
 // --- Translated READMEs (parity with English surface) ---
 const i18nDir = path.join(repoRoot, "docs/i18n");
@@ -119,6 +133,7 @@ for (const entry of fs.readdirSync(i18nDir)) {
   checkMcpCoverage(rel, text);
   checkContributingLinks(rel, text);
   checkRoadmapNoFutureMcp(rel, text);
+  checkQuotedRecall(rel, text);
 }
 
 // --- Integration recipes ---
@@ -141,5 +156,5 @@ if (errors.length > 0) {
 
 console.log(
   `docs freshness check OK: registry SSOT, install paths, MCP coverage, ` +
-    `pre-commit rev ${releaseTag}, and roadmap pins verified.`,
+    `pre-commit rev ${releaseTag}, roadmap pins, and quoted recall verified.`,
 );

@@ -203,6 +203,136 @@ describe("proxy e2e", () => {
     expect((statusRes.body as { requests: { passthrough: number } }).requests.passthrough).toBeGreaterThanOrEqual(1);
   });
 
+  it("masks tool-call arguments in the message history, sharing labels with content", async () => {
+    const email = "secret@example.com";
+    let received = "";
+    const mock = await startMockUpstream((capture, _req, res) => {
+      received = capture.body;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"choices":[{"message":{"content":"sent to <Email_1>"}}]}');
+    });
+    upstream = mock.server;
+    proxy = await startProxyServer({
+      port: 0,
+      engineFactory: regexEngine,
+      config: { upstreamUrl: mock.url, ner: false, language: "en" },
+      log: () => {},
+    });
+
+    const fn = (args: string) => ({ name: "send", arguments: args });
+    const { body } = await fetchJson(`${proxy.url}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "m",
+        messages: [
+          { role: "user", content: `mail ${email}` },
+          {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              { id: "c1", type: "function", function: fn(JSON.stringify({ to: [email], n: 1 })) },
+              { id: "c2", type: "function", function: fn(`{"to": "${email}`) },
+            ],
+          },
+          { role: "assistant", content: null, function_call: fn(JSON.stringify({ to: email })) },
+        ],
+      }),
+    });
+
+    expect(received).not.toContain(email);
+    const sent = JSON.parse(received) as {
+      messages: Array<{
+        tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }>;
+        function_call?: { arguments: string };
+      }>;
+    };
+    const calls = sent.messages[1]!.tool_calls!;
+    expect(calls[0]!.id).toBe("c1");
+    expect(calls[0]!.function.name).toBe("send");
+    expect(JSON.parse(calls[0]!.function.arguments)).toEqual({ to: ["<Email_1>"], n: 1 });
+    expect(calls[1]!.function.arguments).toContain("<Email_1>");
+    expect(JSON.parse(sent.messages[2]!.function_call!.arguments)).toEqual({ to: "<Email_1>" });
+    expect(
+      (body as { choices: Array<{ message: { content: string } }> }).choices[0]!.message.content,
+    ).toBe(`sent to ${email}`);
+  });
+
+  it.each([
+    ["POST", "/v1/responses"],
+    ["POST", "/v1/embeddings"],
+    ["POST", "/v1/completions"],
+    ["PUT", "/v1/chat/completions"],
+    ["POST", "/v1/chat/completions/"],
+  ])("blocks %s %s instead of forwarding an unmasked body", async (method, path) => {
+    let upstreamHits = 0;
+    const mock = await startMockUpstream((_capture, _req, res) => {
+      upstreamHits++;
+      res.end("{}");
+    });
+    upstream = mock.server;
+    proxy = await startProxyServer({
+      port: 0,
+      engineFactory: regexEngine,
+      config: { upstreamUrl: mock.url, ner: false },
+      log: () => {},
+    });
+
+    const { status, body, text } = await fetchJson(`${proxy.url}${path}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "m", input: "mail secret@example.com" }),
+    });
+    expect(status).toBe(403);
+    expect((body as { error: string }).error).toContain("--allow-unmasked");
+    expect(text).not.toContain("secret@example.com");
+    expect(upstreamHits).toBe(0);
+
+    const events = await fetchJson(`${proxy.url}/admin/api/events?limit=1`);
+    expect((events.body as { events: Array<{ status: string }> }).events[0]!.status).toBe("error");
+    expect(events.text).not.toContain("secret@example.com");
+  });
+
+  it("forwards bodiless non-GET requests on other routes", async () => {
+    const mock = await startMockUpstream((capture, _req, res) => {
+      expect(capture.method).toBe("DELETE");
+      res.end("{}");
+    });
+    upstream = mock.server;
+    proxy = await startProxyServer({
+      port: 0,
+      engineFactory: regexEngine,
+      config: { upstreamUrl: mock.url, ner: false },
+      log: () => {},
+    });
+    const { status } = await fetchJson(`${proxy.url}/v1/files/f1`, { method: "DELETE" });
+    expect(status).toBe(200);
+  });
+
+  it("forwards other bodies verbatim only with allowUnmasked", async () => {
+    const payload = JSON.stringify({ model: "m", input: "hello" });
+    let received = "";
+    const mock = await startMockUpstream((capture, _req, res) => {
+      received = capture.body;
+      res.end("{}");
+    });
+    upstream = mock.server;
+    proxy = await startProxyServer({
+      port: 0,
+      engineFactory: regexEngine,
+      config: { upstreamUrl: mock.url, ner: false },
+      allowUnmasked: true,
+      log: () => {},
+    });
+    const { status } = await fetchJson(`${proxy.url}/v1/embeddings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: payload,
+    });
+    expect(status).toBe(200);
+    expect(received).toBe(payload);
+  });
+
   it("returns 502 when upstream is unreachable", async () => {
     proxy = await startProxyServer({
       port: 0,

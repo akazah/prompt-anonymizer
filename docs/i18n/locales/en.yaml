@@ -212,6 +212,10 @@ sections:
     (upstream, NER, deny/allow lists) and offers a local-only anonymization
     playground. The proxy binds to `127.0.0.1` by default; original values are
     only revealable in the GUI when you explicitly enable `--record-mappings`.
+
+    Only `POST /v1/chat/completions` is masked. Requests with a body to any other
+    `/v1/*` route (Responses, Embeddings, …) are blocked with a 403 rather than
+    forwarded unmasked; `--allow-unmasked` turns that block off.
   quickstart_mcp: |
     ## Quickstart (MCP server)
     
@@ -393,11 +397,13 @@ sections:
     `uv run python -m prompt_anonymizer.evals` to reproduce (defaults to all ten
     languages). Highlights (Python core, `sm` models): ja PHONE_NUMBER /
     EMAIL_ADDRESS / JP_POSTAL_CODE / CREDIT_CARD recall 1.00; ja PERSON recall
-    0.82 with spaCy, 1.00 with `ner_backend="hf"`. es/vi PHONE_NUMBER recall is
+    0.72 with spaCy, 1.00 with `ner_backend="hf"`. es/vi PHONE_NUMBER recall is
     also 1.00; vi PERSON/LOCATION benefit strongly from `ner_backend="hf"`.
     Structured-PII recall (phone / email / card) is 1.00 for the six new
     languages (zh, ko, fr, de, pt, it) on the golden set — [docs/EVAL.md](docs/EVAL.md)
-    has the TS-core table; Python NER numbers are produced by the weekly eval.
+    has the TS-core table. PERSON / LOCATION recall with the default spaCy backend
+    varies widely by language (e.g. ko PERSON 0.48, zh LOCATION 0.20); check your
+    language's rows there.
     
     These numbers exist to catch regressions, not to promise recall on
     real-world text.

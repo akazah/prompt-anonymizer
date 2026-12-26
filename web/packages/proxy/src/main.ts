@@ -21,6 +21,10 @@ const NER_OFF_WARNING =
   "Warning: NER is off - names and locations will NOT be masked " +
   "(only emails, phone numbers, etc.).";
 
+const ALLOW_UNMASKED_WARNING =
+  "Warning: --allow-unmasked is on - request bodies on routes other than " +
+  "/v1/chat/completions are forwarded WITHOUT masking.";
+
 const USAGE = `prompt-anonymizer-proxy [options]
   -p, --port PORT        Listen port (default: 8787)
       --host HOST        Bind address (default: 127.0.0.1; use 0.0.0.0 at your own risk)
@@ -30,6 +34,8 @@ const USAGE = `prompt-anonymizer-proxy [options]
       --deny VALUE       Always mask VALUE (repeatable)
       --allow VALUE      Never mask VALUE (repeatable)
       --record-mappings  Keep per-request mappings in memory so the admin GUI can reveal originals
+      --allow-unmasked   Forward bodies of routes other than /v1/chat/completions UNMASKED
+                         (default: such requests are blocked)
       --version          Print the package version
   -h, --help             Show this help
 `;
@@ -49,6 +55,7 @@ export async function run(argv: string[], io: ProxyIo): Promise<number> {
       deny: { type: "string", multiple: true, default: [] },
       allow: { type: "string", multiple: true, default: [] },
       "record-mappings": { type: "boolean", default: false },
+      "allow-unmasked": { type: "boolean", default: false },
       version: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -78,6 +85,7 @@ export async function run(argv: string[], io: ProxyIo): Promise<number> {
   }
 
   if (!values.ner) io.err(NER_OFF_WARNING);
+  if (values["allow-unmasked"]) io.err(ALLOW_UNMASKED_WARNING);
 
   const denyList = values.deny ?? [];
   const allowList = values.allow ?? [];
@@ -93,6 +101,7 @@ export async function run(argv: string[], io: ProxyIo): Promise<number> {
       allowList,
       recordMappings: values["record-mappings"],
     },
+    allowUnmasked: values["allow-unmasked"],
     log: io.err,
   });
 

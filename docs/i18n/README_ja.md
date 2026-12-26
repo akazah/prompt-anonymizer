@@ -213,6 +213,10 @@ export OPENAI_BASE_URL=http://127.0.0.1:8787/v1
 プロキシはデフォルトで `127.0.0.1` にバインドされ、元の値のGUI表示は
 `--record-mappings` を明示的に有効化した場合のみ可能です。
 
+マスク対象は `POST /v1/chat/completions` のみです。それ以外の `/v1/*`
+（Responses、Embeddings など）への本文付きリクエストは、マスクせずに転送する
+代わりに 403 で遮断します。`--allow-unmasked` で遮断を解除できます。
+
 ## Quickstart（MCPサーバー）
 
 MCPクライアント（Claude Desktop / Claude Code / Cursor など）に、
@@ -388,7 +392,7 @@ pa_vi = PromptAnonymizer(languages=["vi"], ner_backend="hf")  # vi の人名向�
 [docs/EVAL.md](../EVAL.md)、再現は `uv run python -m prompt_anonymizer.evals`
 （デフォルトで全10言語）。概要（Pythonコア・`sm`モデル）: ja の PHONE_NUMBER /
 EMAIL_ADDRESS / JP_POSTAL_CODE / CREDIT_CARD は recall 1.00、ja PERSON は
-spaCy で recall 0.82、`ner_backend="hf"` で 1.00。es/vi の PHONE_NUMBER も
+spaCy で recall 0.72、`ner_backend="hf"` で 1.00。es/vi の PHONE_NUMBER も
 recall 1.00; vi の PERSON/LOCATION は `ner_backend="hf"` で大きく改善します。
 新規6言語（zh・ko・fr・de・pt・it）の構造化PII（電話・メール・カード）の
 recallはゴールデンセット上で 1.00 です — TSコアの表は

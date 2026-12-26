@@ -49,6 +49,17 @@ _HF_LABEL_MAPPING = {
     "GPE": "LOCATION",
 }
 
+# spaCy's Korean pipelines are trained on KLUE and emit its tag names, which
+# Presidio's default label mapping does not know and therefore drops: without
+# these entries every ko PERSON / LOCATION span is silently discarded.
+_EXTRA_SPACY_LABEL_MAPPING = {
+    "PS": "PERSON",
+    "LC": "LOCATION",
+    "OG": "ORGANIZATION",
+    "DT": "DATE_TIME",
+    "TI": "DATE_TIME",
+}
+
 
 class PromptAnonymizer:
     """Anonymize PII with consistent, reversible labels.
@@ -130,7 +141,7 @@ class PromptAnonymizer:
 
     def _build_analyzer(self) -> AnalyzerEngine:
         from presidio_analyzer import AnalyzerEngine
-        from presidio_analyzer.nlp_engine import NlpEngineProvider
+        from presidio_analyzer.nlp_engine import NerModelConfiguration, NlpEngineProvider
 
         from prompt_anonymizer.recognizers import (
             JaPostalCodeRecognizer,
@@ -150,6 +161,12 @@ class PromptAnonymizer:
                     {"lang_code": lang, "model_name": self._model_name(lang)}
                     for lang in self.languages
                 ],
+                "ner_model_configuration": {
+                    "model_to_presidio_entity_mapping": {
+                        **(NerModelConfiguration().model_to_presidio_entity_mapping or {}),
+                        **_EXTRA_SPACY_LABEL_MAPPING,
+                    },
+                },
             }
         )
         from presidio_analyzer.context_aware_enhancers import LemmaContextAwareEnhancer
@@ -211,7 +228,7 @@ class PromptAnonymizer:
         """Add a transformer NER recognizer on top of spaCy's.
 
         Union (rather than replacement) measured best on the golden set:
-        the transformer is far stronger on ja PERSON (0.82 -> 1.00 recall,
+        the transformer is far stronger on ja PERSON (0.72 -> 1.00 recall,
         sm model) while spaCy still catches long-form JP addresses the
         transformer misses. For an anonymizer, over-masking beats leaking.
         The models are the same family the TypeScript core runs via
