@@ -333,6 +333,78 @@ describe("proxy e2e", () => {
     expect(received).toBe(payload);
   });
 
+  const chat = (stream: boolean, signal?: AbortSignal): RequestInit => ({
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "m", stream, messages: [{ role: "user", content: "mail a@example.com" }] }),
+    signal,
+  });
+  const startWith = async (url: string): Promise<ProxyServer> =>
+    startProxyServer({
+      port: 0,
+      engineFactory: regexEngine,
+      config: { upstreamUrl: url, ner: false, language: "en" },
+      log: () => {},
+    });
+
+  it("keeps slow replies and long streams open past ten seconds", async () => {
+    const mock = await startMockUpstream(async (capture, _req, res) => {
+      const stream = (JSON.parse(capture.body) as { stream: boolean }).stream;
+      if (stream) {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write('data: {"choices":[{"index":0,"delta":{"content":"start "}}]}\n\n');
+      }
+      await new Promise((r) => setTimeout(r, 10_500));
+      if (stream) {
+        res.end('data: {"choices":[{"index":0,"delta":{"content":"<Email_1>"}}]}\n\ndata: [DONE]\n\n');
+      } else {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end('{"choices":[{"message":{"content":"<Email_1>"}}]}');
+      }
+    });
+    upstream = mock.server;
+    proxy = await startWith(mock.url);
+    const url = `${proxy.url}/v1/chat/completions`;
+    const [json, sse] = await Promise.all([fetchJson(url, chat(false)), fetchJson(url, chat(true))]);
+    expect(json.status).toBe(200);
+    expect(json.text).toContain("a@example.com");
+    expect(sse.text).toContain("a@example.com");
+    expect(sse.text).toContain("[DONE]");
+  }, 20_000);
+
+  it("survives an upstream that drops mid-stream", async () => {
+    const mock = await startMockUpstream(async (_capture, _req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write('data: {"choices":[{"index":0,"delta":{"content":"start"}}]}\n\n');
+      await new Promise((r) => setTimeout(r, 50));
+      res.destroy();
+    });
+    upstream = mock.server;
+    proxy = await startWith(mock.url);
+    const res = await fetch(`${proxy.url}/v1/chat/completions`, chat(true));
+    // The client must see a broken stream, not a clean end.
+    await expect(res.text()).rejects.toThrow();
+    expect((await fetchJson(`${proxy.url}/healthz`)).status).toBe(200);
+  });
+
+  it("stops the upstream request when the client disconnects", async () => {
+    let upstreamClosed: () => void = () => {};
+    const closed = new Promise<void>((r) => (upstreamClosed = r));
+    const mock = await startMockUpstream((_capture, _req, res) => {
+      res.on("close", upstreamClosed);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write('data: {"choices":[{"index":0,"delta":{"content":"start"}}]}\n\n');
+    });
+    upstream = mock.server;
+    proxy = await startWith(mock.url);
+    const client = new AbortController();
+    const res = await fetch(`${proxy.url}/v1/chat/completions`, chat(true, client.signal));
+    await res.body!.getReader().read();
+    client.abort();
+    await closed;
+    expect((await fetchJson(`${proxy.url}/healthz`)).status).toBe(200);
+  });
+
   it("returns 502 when upstream is unreachable", async () => {
     proxy = await startProxyServer({
       port: 0,

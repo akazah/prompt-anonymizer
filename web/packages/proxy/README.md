@@ -24,6 +24,7 @@ revealable in the GUI when you explicitly enable `--record-mappings`.
 Only `POST /v1/chat/completions` is masked. Requests with a body to any other
 `/v1/*` route (Responses, Embeddings, …) are blocked with a 403 rather than
 forwarded unmasked; `--allow-unmasked` turns that block off.
+Images, audio and files inside a chat request are forwarded as is.
 
 Supported languages (10): Japanese, English, Spanish, Vietnamese, Chinese,
 Korean, French, German, Portuguese, Italian (plus auto-detection).

@@ -17,7 +17,6 @@ import {
   Anonymizer,
   LANGUAGE_LIST,
   TransformersNerBackend,
-  deanonymize,
   detectLanguage,
   isLanguage,
   isLanguageOption,
@@ -33,8 +32,9 @@ import type {
   ProxyStatus,
 } from "./api-types.js";
 import { RequestAnonymizer, type AnonymizeEngine } from "./anonymize-request.js";
+import { anonymizeChatBody } from "./anonymize-body.js";
 import { ProxyState } from "./events.js";
-import { StreamingRestorer } from "./restore-stream.js";
+import { CompletionStreamRestorer, restoreCompletion } from "./restore-response.js";
 
 const UI_DIR = fileURLToPath(new URL("./ui/", import.meta.url));
 
@@ -46,8 +46,6 @@ const DEFAULT_CONFIG: ProxyConfig = {
   allowList: [],
   recordMappings: false,
 };
-
-const UPSTREAM_FETCH_TIMEOUT_MS = 10_000;
 
 const HOP_BY_HOP = new Set([
   "host",
@@ -114,31 +112,6 @@ interface ChatCompletionBody {
   [key: string]: unknown;
 }
 
-interface ChoiceMessage {
-  content?: string | TextContentPart[];
-  [key: string]: unknown;
-}
-
-interface ChoiceDelta {
-  content?: string;
-  [key: string]: unknown;
-}
-
-interface ChatChoice {
-  index?: number;
-  message?: ChoiceMessage;
-  delta?: ChoiceDelta;
-  finish_reason?: string | null;
-  [key: string]: unknown;
-}
-
-interface ChatCompletionResponse {
-  id?: string;
-  model?: string;
-  choices?: ChatChoice[];
-  [key: string]: unknown;
-}
-
 function defaultEngineFactory(config: ProxyConfig): AnonymizeEngine {
   if (!config.ner) return new Anonymizer({ denyList: config.denyList, allowList: config.allowList });
   return new Anonymizer({
@@ -148,11 +121,19 @@ function defaultEngineFactory(config: ProxyConfig): AnonymizeEngine {
   });
 }
 
-function upstreamFetch(url: string, init: RequestInit): Promise<Response> {
-  return fetch(url, {
-    ...init,
-    signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
+/**
+ * No overall deadline: completions and streams may legitimately run for
+ * minutes. Node's fetch already gives up after 10 s without a connection and
+ * 300 s without response headers or between body chunks.
+ */
+function upstreamFetch(url: string, init: RequestInit, res: ServerResponse): Promise<Response> {
+  // Stop the upstream request when the client goes away.
+  const controller = new AbortController();
+  res.once("close", () => {
+    if (!res.writableEnded) controller.abort();
   });
+  if (res.destroyed) controller.abort();
+  return fetch(url, { ...init, signal: controller.signal });
 }
 
 function isLoopbackBind(host: string): boolean {
@@ -172,6 +153,12 @@ function jsonResponse(res: ServerResponse, status: number, body: unknown): void 
     "content-length": Buffer.byteLength(payload).toString(),
   });
   res.end(payload);
+}
+
+/** Report a failure, or cut the connection if the response already started. */
+function failResponse(res: ServerResponse, status: number, error: string): void {
+  if (res.headersSent || res.destroyed) res.destroy();
+  else jsonResponse(res, status, { error });
 }
 
 async function readBody(req: IncomingMessage): Promise<Buffer> {
@@ -221,139 +208,6 @@ function collectMessageText(messages: unknown): string {
     }
   }
   return parts.join("\n");
-}
-
-/** Mask every string value inside a parsed JSON tree (keys are left as is). */
-async function anonymizeJsonStrings(
-  value: unknown,
-  anonymizer: RequestAnonymizer,
-): Promise<unknown> {
-  if (typeof value === "string") return anonymizer.anonymize(value);
-  if (Array.isArray(value)) {
-    const items: unknown[] = [];
-    for (const item of value) items.push(await anonymizeJsonStrings(item, anonymizer));
-    return items;
-  }
-  if (typeof value !== "object" || value === null) return value;
-  const entries: Array<[string, unknown]> = [];
-  for (const [key, item] of Object.entries(value)) {
-    entries.push([key, await anonymizeJsonStrings(item, anonymizer)]);
-  }
-  return Object.fromEntries(entries);
-}
-
-/** Mask `arguments` of a `{ name, arguments }` function call (a JSON string). */
-async function anonymizeFunctionCall(
-  call: unknown,
-  anonymizer: RequestAnonymizer,
-): Promise<unknown> {
-  if (typeof call !== "object" || call === null) return call;
-  const args = (call as { arguments?: unknown }).arguments;
-  if (typeof args !== "string") {
-    return args === undefined
-      ? call
-      : { ...call, arguments: await anonymizeJsonStrings(args, anonymizer) };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(args);
-  } catch {
-    // Not valid JSON (model output is not guaranteed to be): mask as text.
-    return { ...call, arguments: await anonymizer.anonymize(args) };
-  }
-  return { ...call, arguments: JSON.stringify(await anonymizeJsonStrings(parsed, anonymizer)) };
-}
-
-async function anonymizeMessages(
-  messages: unknown,
-  anonymizer: RequestAnonymizer,
-): Promise<unknown> {
-  if (!Array.isArray(messages)) return messages;
-  const out: unknown[] = [];
-  for (const msg of messages) {
-    if (typeof msg !== "object" || msg === null) {
-      out.push(msg);
-      continue;
-    }
-    const copy: ChatMessage = { ...(msg as ChatMessage) };
-    if (typeof copy.content === "string") {
-      copy.content = await anonymizer.anonymize(copy.content);
-    } else if (Array.isArray(copy.content)) {
-      copy.content = await Promise.all(
-        copy.content.map(async (part) => {
-          if (typeof part !== "object" || part === null) return part;
-          if (part.type === "text" && typeof part.text === "string") {
-            return { ...part, text: await anonymizer.anonymize(part.text) };
-          }
-          return part;
-        }),
-      );
-    }
-    if (Array.isArray(copy.tool_calls)) {
-      const calls: unknown[] = [];
-      for (const call of copy.tool_calls as unknown[]) {
-        if (typeof call !== "object" || call === null) {
-          calls.push(call);
-          continue;
-        }
-        const next = { ...call } as Record<string, unknown>;
-        if ("function" in next) {
-          next.function = await anonymizeFunctionCall(next.function, anonymizer);
-        }
-        calls.push(next);
-      }
-      copy.tool_calls = calls;
-    }
-    if (copy.function_call !== undefined) {
-      copy.function_call = await anonymizeFunctionCall(copy.function_call, anonymizer);
-    }
-    out.push(copy);
-  }
-  return out;
-}
-
-function restoreStringContent(text: string, mapping: Record<string, string>): string {
-  return deanonymize(text, mapping);
-}
-
-function restoreMessageContent(
-  content: string | TextContentPart[] | undefined,
-  mapping: Record<string, string>,
-): string | TextContentPart[] | undefined {
-  if (typeof content === "string") return restoreStringContent(content, mapping);
-  if (!Array.isArray(content)) return content;
-  return content.map((part) => {
-    if (part.type === "text" && typeof part.text === "string") {
-      return { ...part, text: restoreStringContent(part.text, mapping) };
-    }
-    return part;
-  });
-}
-
-function restoreCompletionResponse(
-  data: ChatCompletionResponse,
-  mapping: Record<string, string>,
-): ChatCompletionResponse {
-  if (!Array.isArray(data.choices)) return data;
-  return {
-    ...data,
-    choices: data.choices.map((choice) => {
-      const next: ChatChoice = { ...choice };
-      if (next.message !== undefined) {
-        next.message = {
-          ...next.message,
-          content: restoreMessageContent(next.message.content, mapping),
-        };
-      }
-      if (typeof next.delta?.content === "string") {
-        next.delta = {
-          ...next.delta,
-          content: restoreStringContent(next.delta.content, mapping),
-        };
-      }
-      return next;
-    }),
-  };
 }
 
 function validateConfigPatch(
@@ -493,7 +347,10 @@ export async function startProxyServer(
     ).version;
 
   const state = new ProxyState(config, !config.ner);
+  const patternOnly = (cfg: ProxyConfig, main: AnonymizeEngine): AnonymizeEngine =>
+    cfg.ner ? factory({ ...cfg, ner: false }) : main;
   let engine = wrapEngine(factory(config), state, config);
+  let patternEngine = patternOnly(config, engine);
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
@@ -548,6 +405,7 @@ export async function startProxyServer(
             const next: ProxyConfig = { ...state.config, ...validated.patch };
             if (engineNeedsRebuild(prev, next)) {
               engine = wrapEngine(factory(next), state, next);
+              patternEngine = patternOnly(next, engine);
               if (!next.ner) state.nerReady = true;
               else if (prev.ner !== next.ner) state.nerReady = false;
             }
@@ -657,10 +515,7 @@ export async function startProxyServer(
           );
 
           const anonymizer = new RequestAnonymizer(engine, language);
-          const anonymizedBody: ChatCompletionBody = {
-            ...body,
-            messages: await anonymizeMessages(body.messages, anonymizer),
-          };
+          const anonymizedBody = await anonymizeChatBody(body, anonymizer, patternEngine);
           const mapping = { ...anonymizer.mapping };
           const labels = Object.keys(mapping);
           const entityCounts = { ...anonymizer.entityCounts };
@@ -669,14 +524,15 @@ export async function startProxyServer(
           let eventStatus: "ok" | "upstream_error" | "error" = "ok";
 
           try {
-            const upstreamRes = await upstreamFetch(upstreamUrl, {
+            const init: RequestInit = {
               method: "POST",
               headers: {
                 ...headers,
                 "content-type": "application/json",
               },
               body: JSON.stringify(anonymizedBody),
-            });
+            };
+            const upstreamRes = await upstreamFetch(upstreamUrl, init, res);
 
             upstreamStatus = upstreamRes.status;
             if (!upstreamRes.ok) eventStatus = "upstream_error";
@@ -690,83 +546,20 @@ export async function startProxyServer(
                 connection: "keep-alive",
               });
 
-              const restorer = new StreamingRestorer(mapping);
-              let sseBuffer = "";
-              let lastChunk: ChatCompletionResponse | null = null;
-
-              const reader = upstreamRes.body?.getReader();
-              if (!reader) {
-                res.end();
-              } else {
-                const decoder = new TextDecoder();
-                let done = false;
-                while (!done) {
-                  const read = await reader.read();
-                  done = read.done;
-                  if (read.value) sseBuffer += decoder.decode(read.value, { stream: !done });
-
-                  let sep = sseBuffer.indexOf("\n\n");
-                  while (sep !== -1) {
-                    const block = sseBuffer.slice(0, sep);
-                    sseBuffer = sseBuffer.slice(sep + 2);
-                    const lines = block.split("\n");
-                    const dataLines = lines.filter((l) => l.startsWith("data: "));
-                    if (dataLines.length === 0) {
-                      sep = sseBuffer.indexOf("\n\n");
-                      continue;
-                    }
-                    const payload = dataLines.map((l) => l.slice(6)).join("\n");
-
-                    if (payload === "[DONE]") {
-                      const flushed = restorer.flush();
-                      if (flushed.length > 0 && lastChunk !== null) {
-                        const synthetic: ChatCompletionResponse = {
-                          id: lastChunk.id,
-                          model: lastChunk.model,
-                          choices: [
-                            {
-                              index: lastChunk.choices?.[0]?.index ?? 0,
-                              delta: { content: flushed },
-                              finish_reason: null,
-                            },
-                          ],
-                        };
-                        res.write(`data: ${JSON.stringify(synthetic)}\n\n`);
-                      }
-                      res.write("data: [DONE]\n\n");
-                    } else {
-                      try {
-                        const parsed = JSON.parse(payload) as ChatCompletionResponse;
-                        lastChunk = parsed;
-                        const deltaContent = parsed.choices?.[0]?.delta?.content;
-                        if (typeof deltaContent === "string" && deltaContent.length > 0) {
-                          const restored = restorer.push(deltaContent);
-                          const out: ChatCompletionResponse = {
-                            ...parsed,
-                            choices: parsed.choices?.map((c, i) =>
-                              i === 0
-                                ? { ...c, delta: { ...c.delta, content: restored } }
-                                : c,
-                            ),
-                          };
-                          res.write(`data: ${JSON.stringify(out)}\n\n`);
-                        } else {
-                          res.write(`data: ${payload}\n\n`);
-                        }
-                      } catch {
-                        res.write(`data: ${payload}\n\n`);
-                      }
-                    }
-                    sep = sseBuffer.indexOf("\n\n");
-                  }
+              const restorer = new CompletionStreamRestorer(mapping);
+              const decoder = new TextDecoder();
+              if (upstreamRes.body) {
+                for await (const part of upstreamRes.body) {
+                  const text = restorer.push(decoder.decode(part, { stream: true }));
+                  if (text !== "") res.write(text);
                 }
-                res.end();
               }
+              res.end(restorer.push(decoder.decode()) + restorer.end());
             } else if (contentType.includes("application/json")) {
               const text = await upstreamRes.text();
-              let parsed: ChatCompletionResponse;
+              let parsed: unknown;
               try {
-                parsed = JSON.parse(text) as ChatCompletionResponse;
+                parsed = JSON.parse(text);
               } catch {
                 res.writeHead(upstreamRes.status, { "content-type": contentType });
                 res.end(text);
@@ -790,7 +583,7 @@ export async function startProxyServer(
                 );
                 return;
               }
-              const restored = restoreCompletionResponse(parsed, mapping);
+              const restored = restoreCompletion(parsed, mapping);
               const payload = JSON.stringify(restored);
               res.writeHead(upstreamRes.status, {
                 "content-type": "application/json; charset=utf-8",
@@ -841,7 +634,7 @@ export async function startProxyServer(
               },
               state.config.recordMappings,
             );
-            jsonResponse(res, 502, { error: "Upstream request failed." });
+            failResponse(res, 502, "Upstream request failed.");
           }
           return;
         }
@@ -873,12 +666,13 @@ export async function startProxyServer(
           return;
         }
         try {
-          const upstreamRes = await upstreamFetch(upstreamUrl, {
+          const init = {
             method,
             headers,
             body: rawBody,
             duplex: rawBody !== undefined ? "half" : undefined,
-          } as RequestInit);
+          } as RequestInit;
+          const upstreamRes = await upstreamFetch(upstreamUrl, init, res);
 
           const passthroughHeaders: Record<string, string> = {};
           upstreamRes.headers.forEach((value, key) => {
@@ -927,7 +721,7 @@ export async function startProxyServer(
             },
             false,
           );
-          jsonResponse(res, 502, { error: "Upstream request failed." });
+          failResponse(res, 502, "Upstream request failed.");
         }
         return;
       }
@@ -935,7 +729,7 @@ export async function startProxyServer(
       jsonResponse(res, 404, { error: "Not found." } satisfies AdminErrorResponse);
     } catch {
       state.requests.errors++;
-      jsonResponse(res, 500, { error: "Internal server error." });
+      failResponse(res, 500, "Internal server error.");
     }
   });
 

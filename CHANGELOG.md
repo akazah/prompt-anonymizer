@@ -39,8 +39,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them as is.
 - Proxy: tool-call arguments in the chat history (`tool_calls` and legacy
   `function_call`) are now masked with the same labels as the message text.
+- Proxy: `user`, `safety_identifier`, `prompt_cache_key`, `metadata`,
+  `prediction`, message `name` / reasoning / refusal text, and the
+  descriptions and example values in tool definitions and response schemas
+  are now masked too. Tool definitions and schemas use the pattern
+  recognizers and deny list only (no NER). Images, audio and files are
+  forwarded as is.
 
 ### Fixed
+- Proxy: replies and streams longer than 10 seconds were cut off, and a cut
+  stream terminated the proxy process. The overall deadline is gone (Node's
+  own limits remain: 10 s to connect, 300 s without data), a failing upstream
+  no longer stops the proxy, and the upstream request is cancelled when the
+  client disconnects.
+- Proxy: labels are now restored in tool-call arguments (streamed arguments
+  arrive in one delta when the call completes) and in every choice of a
+  streamed response, not just the first.
 - Python core: Korean PERSON / LOCATION detections from spaCy were always
   discarded because Presidio does not know the KLUE tag names (`PS` / `LC`)
   those models emit. Golden-set ko PERSON recall goes 0.00 → 0.48 and
