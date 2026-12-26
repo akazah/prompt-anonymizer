@@ -41,8 +41,8 @@ export class RequestAnonymizer {
   }
 
   /** Anonymize one text; labels are consistent across all calls on this instance. */
-  async anonymize(text: string): Promise<string> {
-    const result = await this.engine.anonymize(text, { language: this.language });
+  async anonymize(text: string, engine: AnonymizeEngine = this.engine): Promise<string> {
+    const result = await engine.anonymize(text, { language: this.language });
 
     for (const entity of result.entities) {
       this.entityCounts[entity.entityType] = (this.entityCounts[entity.entityType] ?? 0) + 1;

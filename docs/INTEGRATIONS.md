@@ -112,7 +112,8 @@ JS/TS apps with `@prompt-anonymizer/core` or the React/Vue bindings.
   entity types and deny/allow lists in the admin GUI.
 - The proxy masks `POST /v1/chat/completions` only. Clients that send bodies
   to other routes (Responses API, embeddings, …) get a 403 instead of leaking
-  unmasked text; `--allow-unmasked` turns that block off.
+  unmasked text; `--allow-unmasked` turns that block off. Images, audio and
+  files inside a chat request are forwarded as is.
 - Detection is best-effort everywhere; treat these integrations as a
   safety net, not a guarantee (see
   [README limitations](../README.md#limitations)).
