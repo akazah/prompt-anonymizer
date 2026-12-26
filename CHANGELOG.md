@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-26
+
 ### Added
 - Web app: "Simulate an LLM reply" button in the restore panel. It builds a
   plausible localized reply from the labels of the live run (person labels
