@@ -244,7 +244,7 @@ prompt-anonymizer scan --deny ProjectX --json -t "..."
 ```yaml
 repos:
   - repo: https://github.com/akazah/prompt-anonymizer
-    rev: v0.3.3
+    rev: v0.3.4
     hooks:
       - id: prompt-anonymizer-scan
         # args: [--deny, ProjectX, --allow, support@example.com]
